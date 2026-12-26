@@ -1,0 +1,80 @@
+name: 🎓 İZÜ NotBot - Sınav Sonucu Kontrolü
+
+on:
+  # Bilgisayar kapalıyken bulutta otomatik periyodik kontrol (Her 5 dakikada bir)
+  schedule:
+    - cron: "*/5 * * * *"
+  # GitHub arayüzünden tek tıkla manuel test edebilmek veya cron-job.org ile tetiklemek için
+  workflow_dispatch:
+
+# Aynı anda iki kontrolün üst üste binip çift mesaj atmasını önler
+concurrency:
+  group: izu-notbot-grade-checker
+  cancel-in-progress: false
+
+jobs:
+  check-grades:
+    name: Kampüs Notlarını Kontrol Et
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: 📥 Proje kodunu çek
+        uses: actions/checkout@v4
+
+      - name: 🐍 Python 3.12 kur
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: 📦 Python paketlerini yükle
+        run: pip install -r requirements.txt
+
+      - name: 🌐 Playwright Chromium önbelleğini kontrol et
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ hashFiles('requirements.txt') }}
+
+      - name: 🌐 Playwright Chromium kur (İlk seferde çalışır)
+        if: steps.pw-cache.outputs.cache-hit != 'true'
+        run: playwright install --with-deps chromium
+
+      - name: 🧩 Playwright sistem bağımlılıklarını doğrula (Önbellekten geldiyse)
+        if: steps.pw-cache.outputs.cache-hit == 'true'
+        run: playwright install-deps chromium
+
+      - name: 🔒 AES-256 şifreli önceki not durumunu geri yükle
+        uses: actions/cache/restore@v4
+        with:
+          path: .state
+          key: notbot-grades-state-${{ github.run_id }}
+          restore-keys: |
+            notbot-grades-state-
+
+      - name: 🔎 Kampüs İZÜ Sınav Sonuçlarını Kontrol Et
+        id: check
+        env:
+          IZU_EMAIL: ${{ secrets.IZU_EMAIL }}
+          IZU_PASSWORD: ${{ secrets.IZU_PASSWORD }}
+          WHATSAPP_PHONE: ${{ secrets.WHATSAPP_PHONE }}
+          GREEN_API_INSTANCE_ID: ${{ secrets.GREEN_API_INSTANCE_ID }}
+          GREEN_API_TOKEN: ${{ secrets.GREEN_API_TOKEN }}
+          GREEN_API_URL: ${{ secrets.GREEN_API_URL }}
+          CALLMEBOT_PHONE: ${{ secrets.CALLMEBOT_PHONE }}
+          CALLMEBOT_APIKEY: ${{ secrets.CALLMEBOT_APIKEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          STATE_SECRET: ${{ secrets.STATE_SECRET }}
+          SEND_INITIAL_SUMMARY: "true"
+          MASK_LOGS: "true"
+        run: python main.py --once
+
+      - name: 💾 Güncel şifreli not durumunu kaydet (Yalnızca değişiklik olduğunda)
+        if: steps.check.outputs.save_state == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .state
+          key: notbot-grades-state-${{ github.run_id }}-${{ github.run_attempt }}
