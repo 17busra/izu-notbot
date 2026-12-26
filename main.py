@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+"""İZÜ NotBot Komut Satırı Giriş Noktası."""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import sys
+from pathlib import Path
+
+# src/ dizinini modül arama yoluna ekle
+PROJECT_ROOT = Path(__file__).resolve().parent
+SRC_DIR = PROJECT_ROOT / "src"
+if str(SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(SRC_DIR))
+
+from notbot.config import BotConfig, ConfigError  # noqa: E402
+from notbot.notifier import MultiChannelNotifier  # noqa: E402
+from notbot.runner import run_daemon, run_once  # noqa: E402
+
+
+def setup_logging(verbose: bool = False) -> None:
+    level = logging.DEBUG if verbose else logging.INFO
+    logging.basicConfig(
+        level=level,
+        format="%(asctime)s | %(levelname)-7s | %(message)s",
+        datefmt="%Y-%m-%d %H:%M:%S",
+    )
+
+
+def build_arg_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="notbot",
+        description="İZÜ Kampüs Sınav Sonuçları Takip ve WhatsApp/Telegram Bildirim Otomasyonu",
+    )
+    mode_group = parser.add_mutually_exclusive_group()
+    mode_group.add_argument(
+        "--once",
+        action="store_true",
+        help="Tek seferlik kontrol yap ve çık (GitHub Actions ve hızlı test için varsayılan).",
+    )
+    mode_group.add_argument(
+        "--daemon",
+        action="store_true",
+        help="7/24 açık sekme modunda çalıştır ('Görüntüle' butonuna basarak her X dakikada bir kontrol eder).",
+    )
+    mode_group.add_argument(
+        "--test-notify",
+        action="store_true",
+        help="Kampüs'e girmeden yalnızca WhatsApp / Telegram bildirim bağlantısını test et.",
+    )
+
+    parser.add_argument(
+        "--headed",
+        action="store_true",
+        help="Tarayıcıyı görünür pencerede aç (yerel bilgisayarda botu canlı izlemek için).",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Mesaj göndermeden ve durum kaydetmeden sadece notları çekip kontrol et.",
+    )
+    parser.add_argument(
+        "--no-health-server",
+        action="store_true",
+        help="--daemon modunda /health HTTP sunucusunu başlatma.",
+    )
+    parser.add_argument(
+        "--env-file",
+        type=str,
+        default=None,
+        help="Özel .env dosyası yolu.",
+    )
+    parser.add_argument(
+        "--verbose",
+        "-v",
+        action="store_true",
+        help="Ayrıntılı hata ayıklama loglarını göster.",
+    )
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_arg_parser()
+    args = parser.parse_args(argv)
+    setup_logging(verbose=args.verbose)
+
+    headless_override = False if args.headed else None
+
+    try:
+        if args.test_notify:
+            config = BotConfig.from_env(
+                env_file=args.env_file,
+                headless_override=headless_override,
+                require_credentials=False,
+                require_notifier=True,
+            )
+            notifier = MultiChannelNotifier(config)
+            notifier.send(
+                "✅ *İZÜ NotBot Bildirim Testi Başarılı!*\n\n"
+                "WhatsApp / Telegram bağlantınız sorunsuz çalışıyor. "
+                "Yeni bir sınav sonucu açıklandığında bildirimler bu kanala gelecek."
+            )
+            return 0
+
+        config = BotConfig.from_env(
+            env_file=args.env_file,
+            headless_override=headless_override,
+            require_credentials=True,
+            require_notifier=not args.dry_run,
+        )
+
+        if args.daemon:
+            run_daemon(
+                config,
+                dry_run=args.dry_run,
+                enable_health_server=not args.no_health_server,
+            )
+        else:
+            run_once(config, dry_run=args.dry_run)
+
+        return 0
+    except ConfigError as exc:
+        logging.error("❌ Yapılandırma Hatası: %s", exc)
+        return 2
+    except Exception as exc:
+        logging.error("❌ Çalışma Hatası: %s", exc)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
