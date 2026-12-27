@@ -68,9 +68,15 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           STATE_SECRET: ${{ secrets.STATE_SECRET }}
+          VAULT_SECRET: ${{ secrets.VAULT_SECRET }}
+          GIST_ID: ${{ secrets.GIST_ID }}
+          GIST_TOKEN: ${{ secrets.GIST_TOKEN }}
+          META_WA_TOKEN: ${{ secrets.META_WA_TOKEN }}
+          META_WA_PHONE_NUMBER_ID: ${{ secrets.META_WA_PHONE_NUMBER_ID }}
+          META_WA_TEMPLATE_NAME: ${{ secrets.META_WA_TEMPLATE_NAME }}
           SEND_INITIAL_SUMMARY: "true"
           MASK_LOGS: "true"
-        run: python main.py --once
+        run: python main.py --check-vault
 
       - name: 💾 Güncel şifreli not durumunu kaydet (Yalnızca değişiklik olduğunda)
         if: steps.check.outputs.save_state == 'true'
