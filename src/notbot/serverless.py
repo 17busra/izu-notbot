@@ -166,7 +166,7 @@ def handle_serverless_chat_message(
         )
         return
 
-    # 4) Anlık "Notlarım" İsteği
+    # 4) Anlık "Notlarım" / "Tüm" İsteği
     if folded in {
         "/notlar",
         "/notlarim",
@@ -176,6 +176,9 @@ def handle_serverless_chat_message(
         "harf notu",
         "kontrol",
         "/kontrol",
+        "tum",
+        "tumu",
+        "/tum",
     }:
         existing = vault.get_user(user_id)
         if existing is None:

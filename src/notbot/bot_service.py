@@ -241,7 +241,7 @@ class InteractiveNotBotService:
             )
             return
 
-        # 4) Anlık "Notlarım" Sorgulama Komutu
+        # 4) Anlık "Notlarım" / "Tüm" Sorgulama Komutu
         if folded in {
             "/notlar",
             "/notlarim",
@@ -251,6 +251,9 @@ class InteractiveNotBotService:
             "harf notu",
             "kontrol",
             "/kontrol",
+            "tum",
+            "tumu",
+            "/tum",
         }:
             existing = self.vault.get_user(user_id)
             if existing is None:
