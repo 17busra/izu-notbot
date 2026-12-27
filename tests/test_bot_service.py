@@ -16,6 +16,7 @@ from notbot.config import BotConfig
 from notbot.models import CourseGrade, ExamItem, GradeSnapshot
 from notbot.scraper import AuthenticationError
 from notbot.server import extract_meta_whatsapp_messages, verify_meta_webhook_signature
+from notbot.serverless import handle_serverless_chat_message, run_vault_check_cycle
 from notbot.vault import EncryptedUserVault
 
 
@@ -176,6 +177,53 @@ class InteractiveBotAndVaultTests(unittest.TestCase):
         self.assertEqual(msgs, [("905326275012", "busra@std.izu.edu.tr Sifrem123")])
         self.assertTrue(verify_meta_webhook_signature(b"{}", None, ""))
         self.assertFalse(verify_meta_webhook_signature(b"{}", "sha256=deadbeef", "secret"))
+
+    def test_serverless_gateway_and_vault_check_flow(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            vault_path = Path(tmp_dir) / "vault.enc"
+            cfg = BotConfig(
+                telegram_bot_token="tg_tok",
+                vault_file_path=vault_path,
+                vault_secret="serverless-vault-secret-2026",
+            )
+            vault = EncryptedUserVault(vault_path, cfg.effective_vault_secret)
+            notifier = MagicMock()
+            dispatched = MagicMock(return_value=True)
+
+            # 1) Kullanıcı Vercel webhook üzerinden kayıt mesajı atar
+            handle_serverless_chat_message(
+                config=cfg,
+                vault=vault,
+                notifier=notifier,
+                platform="telegram",
+                recipient_id="999000",
+                text="yeni@std.izu.edu.tr Sifre789!",
+                message_id=55,
+                dispatch_fn=dispatched,
+            )
+            dispatched.assert_called_once()
+            notifier.delete_telegram_message.assert_called_once_with("999000", 55)
+
+            # 2) GitHub Actions --check-vault çalışır, hesabı doğrular ve "Tamam, kaydınız oluşturuldu!" yollar
+            snap = GradeSnapshot(
+                courses=[
+                    CourseGrade(
+                        course_code="YAM 309",
+                        course_name="Yazılım Kalite Güvencesi",
+                        letter_grade="BA",
+                        average="84",
+                    )
+                ]
+            )
+            sent = run_vault_check_cycle(
+                cfg,
+                notifier=notifier,
+                grade_fetcher=lambda _c, _e, _p: snap,
+            )
+            self.assertEqual(sent, 1)
+            final_msg = notifier.send_telegram_to.call_args.args[1]
+            self.assertIn("Tamam, kaydınız oluşturuldu!", final_msg)
+            self.assertIn("BA", final_msg)
 
 
 if __name__ == "__main__":

@@ -17,6 +17,7 @@ from notbot.config import BotConfig, ConfigError  # noqa: E402
 from notbot.notifier import MultiChannelNotifier  # noqa: E402
 from notbot.runner import run_daemon, run_once  # noqa: E402
 from notbot.server import run_bot_server  # noqa: E402
+from notbot.serverless import run_vault_check_cycle  # noqa: E402
 
 
 def setup_logging(verbose: bool = False) -> None:
@@ -38,6 +39,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "--bot-server",
         action="store_true",
         help="7/24 etkileşimli WhatsApp + Telegram kayıt botu sunucusunu çalıştır (kullanıcılar bota e-posta/şifre yazarak kaydolur).",
+    )
+    mode_group.add_argument(
+        "--check-vault",
+        action="store_true",
+        help="Şifreli bulut kasasındaki (Vault) tüm kayıtlı kullanıcıların Kampüs sınav ve Harf Notlarını kontrol et.",
     )
     mode_group.add_argument(
         "--once",
@@ -107,6 +113,19 @@ def main(argv: list[str] | None = None) -> int:
                     "  - Telegram Botu: TELEGRAM_BOT_TOKEN"
                 )
             run_bot_server(config)
+            return 0
+
+        if args.check_vault:
+            config = BotConfig.from_env(
+                env_file=args.env_file,
+                headless_override=headless_override,
+                require_credentials=False,
+                require_notifier=False,
+            )
+            run_vault_check_cycle(config)
+            # Eğer aynı zamanda tekil kullanıcı bilgileri de tanımlıysa onu da çalıştır
+            if config.izu_email and config.izu_password and config.any_notifier_enabled:
+                run_once(config, dry_run=args.dry_run)
             return 0
 
         if args.test_notify:

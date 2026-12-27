@@ -58,6 +58,7 @@ class RegisteredUser:
     last_user_message_at: str | None = field(default_factory=_utc_now_iso)
     consecutive_auth_failures: int = 0
     paused_due_to_auth: bool = False
+    pending_action: str = ""  # "" | "verify" | "refresh"
     snapshot: GradeSnapshot | None = None
 
     def is_within_24h_window(self) -> bool:
@@ -86,6 +87,7 @@ class RegisteredUser:
             "last_user_message_at": self.last_user_message_at,
             "consecutive_auth_failures": self.consecutive_auth_failures,
             "paused_due_to_auth": self.paused_due_to_auth,
+            "pending_action": self.pending_action,
             "snapshot": self.snapshot.to_dict() if self.snapshot is not None else None,
         }
 
@@ -103,6 +105,7 @@ class RegisteredUser:
             last_user_message_at=data.get("last_user_message_at"),
             consecutive_auth_failures=int(data.get("consecutive_auth_failures", 0)),
             paused_due_to_auth=bool(data.get("paused_due_to_auth", False)),
+            pending_action=str(data.get("pending_action", "")),
             snapshot=GradeSnapshot.from_dict(snap_raw) if isinstance(snap_raw, dict) else None,
         )
 
@@ -130,6 +133,7 @@ class EncryptedUserVault:
         self._http = http_session or requests.Session()
         self._lock = threading.RLock()
         self._users: dict[str, RegisteredUser] = {}
+        self._pending_emails: dict[str, str] = {}
         self._loaded = False
 
     @property
@@ -261,6 +265,7 @@ class EncryptedUserVault:
 
             if not raw_text:
                 self._users = {}
+                self._pending_emails = {}
                 self._loaded = True
                 return
 
@@ -271,6 +276,10 @@ class EncryptedUserVault:
                 for uid, udata in users_raw.items()
                 if isinstance(udata, dict)
             }
+            pending_raw = payload.get("pending_emails", {}) or {}
+            self._pending_emails = {
+                str(k): str(v) for k, v in pending_raw.items() if k and v
+            }
             self._loaded = True
 
     def _ensure_loaded(self) -> None:
@@ -280,6 +289,7 @@ class EncryptedUserVault:
     def _persist_locked(self) -> None:
         payload = {
             "users": {uid: user.to_dict() for uid, user in self._users.items()},
+            "pending_emails": dict(self._pending_emails),
         }
         encrypted_json = self._encrypt_payload(payload)
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -318,6 +328,20 @@ class EncryptedUserVault:
             if user is not None:
                 user.last_user_message_at = _utc_now_iso()
                 self._persist_locked()
+
+    def set_pending_email(self, user_id: str, email: str) -> None:
+        with self._lock:
+            self._ensure_loaded()
+            self._pending_emails[user_id] = email
+            self._persist_locked()
+
+    def pop_pending_email(self, user_id: str) -> str | None:
+        with self._lock:
+            self._ensure_loaded()
+            email = self._pending_emails.pop(user_id, None)
+            if email is not None:
+                self._persist_locked()
+            return email
 
     def list_active_users(self) -> list[RegisteredUser]:
         with self._lock:

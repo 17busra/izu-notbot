@@ -1,0 +1,11 @@
+{
+  "rewrites": [
+    { "source": "/webhook/whatsapp", "destination": "/api/index" },
+    { "source": "/webhook/telegram", "destination": "/api/index" },
+    { "source": "/api/whatsapp", "destination": "/api/index" },
+    { "source": "/api/telegram", "destination": "/api/index" },
+    { "source": "/api/cron", "destination": "/api/index" },
+    { "source": "/health", "destination": "/api/index" },
+    { "source": "/", "destination": "/api/index" }
+  ]
+}
