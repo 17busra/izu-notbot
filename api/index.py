@@ -32,7 +32,6 @@ def _build_runtime() -> tuple[BotConfig, EncryptedUserVault, MultiChannelNotifie
         require_credentials=False,
         require_notifier=False,
     )
-    # Vercel dosya sisteminde yalnızca /tmp yazılabilirdir
     vault_path = Path("/tmp/izu_notbot_vault.enc")
     vault = EncryptedUserVault(
         vault_path,
@@ -60,8 +59,8 @@ class handler(BaseHTTPRequestHandler):  # noqa: N801
         qs = parse_qs(parsed.query)
         cfg, _, _ = _build_runtime()
 
-        # 1) Meta WhatsApp Cloud API Webhook Doğrulaması
-        if parsed.path in {"/api/whatsapp", "/webhook/whatsapp"}:
+        # 1) Meta WhatsApp Cloud API Webhook Doğrulaması (Vercel rewrite yolundan bağımsız)
+        if qs.get("hub.mode") and qs.get("hub.challenge"):
             mode = (qs.get("hub.mode") or [""])[0]
             token = (qs.get("hub.verify_token") or [""])[0]
             challenge = (qs.get("hub.challenge") or [""])[0]
@@ -77,8 +76,8 @@ class handler(BaseHTTPRequestHandler):  # noqa: N801
                 self.end_headers()
             return
 
-        # 2) 5 Dakikalık Harici Cron Tetikleyicisi (cron-job.org -> GitHub Actions workflow_dispatch)
-        if parsed.path in {"/api/cron", "/cron"}:
+        # 2) 5 Dakikalık Harici Cron Tetikleyicisi
+        if parsed.path in {"/api/cron", "/cron"} or qs.get("key"):
             expected_key = os.getenv("CRON_SECRET", "").strip()
             provided_key = (qs.get("key") or [""])[0] or self.headers.get(
                 "X-Cron-Secret", ""
@@ -91,7 +90,7 @@ class handler(BaseHTTPRequestHandler):  # noqa: N801
             self._send_json(200, {"ok": True, "dispatched": dispatched})
             return
 
-        # 3) Sağlık Kontrolü (/health veya /)
+        # 3) Sağlık Kontrolü
         self._send_json(
             200,
             {
@@ -104,13 +103,18 @@ class handler(BaseHTTPRequestHandler):  # noqa: N801
         )
 
     def do_POST(self) -> None:  # noqa: N802
-        parsed = urlparse(self.path)
         length = int(self.headers.get("Content-Length", "0") or "0")
         raw_body = self.rfile.read(min(length, 1_048_576))
         cfg, vault, notifier = _build_runtime()
 
+        try:
+            payload = json.loads(raw_body.decode("utf-8"))
+        except Exception:
+            self._send_json(400, {"ok": False, "error": "invalid_json"})
+            return
+
         # 1) Meta Resmi WhatsApp Botu Gelen Mesaj Webhook'u
-        if parsed.path in {"/api/whatsapp", "/webhook/whatsapp"}:
+        if isinstance(payload, dict) and payload.get("object") == "whatsapp_business_account":
             sig = self.headers.get("X-Hub-Signature-256")
             if not verify_meta_webhook_signature(
                 raw_body, sig, cfg.meta_wa_app_secret
@@ -119,7 +123,6 @@ class handler(BaseHTTPRequestHandler):  # noqa: N801
                 return
 
             try:
-                payload = json.loads(raw_body.decode("utf-8"))
                 incoming = extract_meta_whatsapp_messages(payload)
                 for sender_phone, text in incoming:
                     handle_serverless_chat_message(
@@ -137,7 +140,7 @@ class handler(BaseHTTPRequestHandler):  # noqa: N801
             return
 
         # 2) Telegram Etkileşimli Kayıt Botu Gelen Mesaj Webhook'u
-        if parsed.path in {"/api/telegram", "/webhook/telegram"}:
+        if isinstance(payload, dict) and "update_id" in payload:
             expected_tg_secret = os.getenv("TELEGRAM_WEBHOOK_SECRET", "").strip()
             got_tg_secret = self.headers.get(
                 "X-Telegram-Bot-Api-Secret-Token", ""
@@ -147,8 +150,7 @@ class handler(BaseHTTPRequestHandler):  # noqa: N801
                 return
 
             try:
-                upd = json.loads(raw_body.decode("utf-8"))
-                msg = upd.get("message") or {}
+                msg = payload.get("message") or {}
                 chat_id = str((msg.get("chat") or {}).get("id", "")).strip()
                 text = str(msg.get("text", "")).strip()
                 message_id = msg.get("message_id")
@@ -168,7 +170,7 @@ class handler(BaseHTTPRequestHandler):  # noqa: N801
             self._send_json(200, {"ok": True})
             return
 
-        self._send_json(404, {"ok": False, "error": "not_found"})
+        self._send_json(200, {"ok": True})
 
     def log_message(self, fmt: str, *args: object) -> None:
         return
