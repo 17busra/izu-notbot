@@ -254,14 +254,13 @@ class EncryptedUserVault:
         """Kasayı yerel diskten veya (konteyner sıfırlandıysa) şifreli bulut Gist yedeğinden yükler."""
         with self._lock:
             raw_text: str | None = None
-            if self.path.is_file():
-                raw_text = self.path.read_text(encoding="utf-8")
-            else:
+            if self.cloud_backup_enabled:
                 raw_text = self._pull_from_gist()
                 if raw_text:
                     self.path.parent.mkdir(parents=True, exist_ok=True)
                     self.path.write_text(raw_text, encoding="utf-8")
-                    logger.info("☁️ Şifreli kullanıcı kasası bulut yedeğinden geri yüklendi.")
+            if not raw_text and self.path.is_file():
+                raw_text = self.path.read_text(encoding="utf-8")
 
             if not raw_text:
                 self._users = {}
