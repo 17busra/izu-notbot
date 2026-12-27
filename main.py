@@ -8,7 +8,6 @@ import logging
 import sys
 from pathlib import Path
 
-# src/ dizinini modül arama yoluna ekle
 PROJECT_ROOT = Path(__file__).resolve().parent
 SRC_DIR = PROJECT_ROOT / "src"
 if str(SRC_DIR) not in sys.path:
@@ -17,6 +16,7 @@ if str(SRC_DIR) not in sys.path:
 from notbot.config import BotConfig, ConfigError  # noqa: E402
 from notbot.notifier import MultiChannelNotifier  # noqa: E402
 from notbot.runner import run_daemon, run_once  # noqa: E402
+from notbot.server import run_bot_server  # noqa: E402
 
 
 def setup_logging(verbose: bool = False) -> None:
@@ -31,34 +31,39 @@ def setup_logging(verbose: bool = False) -> None:
 def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="notbot",
-        description="İZÜ Kampüs Sınav Sonuçları Takip ve WhatsApp/Telegram Bildirim Otomasyonu",
+        description="İZÜ Kampüs Sınav Sonuçları & Harf Notu Etkileşimli Bildirim Botu",
     )
     mode_group = parser.add_mutually_exclusive_group()
     mode_group.add_argument(
+        "--bot-server",
+        action="store_true",
+        help="7/24 etkileşimli WhatsApp + Telegram kayıt botu sunucusunu çalıştır (kullanıcılar bota e-posta/şifre yazarak kaydolur).",
+    )
+    mode_group.add_argument(
         "--once",
         action="store_true",
-        help="Tek seferlik kontrol yap ve çık (GitHub Actions ve hızlı test için varsayılan).",
+        help="Tekil kullanıcı için tek seferlik kontrol yap ve çık (GitHub Actions ve yerel test).",
     )
     mode_group.add_argument(
         "--daemon",
         action="store_true",
-        help="7/24 açık sekme modunda çalıştır ('Görüntüle' butonuna basarak her X dakikada bir kontrol eder).",
+        help="Tekil kullanıcı için 7/24 açık sekme modunda çalıştır.",
     )
     mode_group.add_argument(
         "--test-notify",
         action="store_true",
-        help="Kampüs'e girmeden yalnızca WhatsApp / Telegram bildirim bağlantısını test et.",
+        help="Kampüs'e girmeden bildirim bağlantısını test et.",
     )
 
     parser.add_argument(
         "--headed",
         action="store_true",
-        help="Tarayıcıyı görünür pencerede aç (yerel bilgisayarda botu canlı izlemek için).",
+        help="Tarayıcıyı görünür pencerede aç.",
     )
     parser.add_argument(
         "--dry-run",
         action="store_true",
-        help="Mesaj göndermeden ve durum kaydetmeden sadece notları çekip kontrol et.",
+        help="Mesaj göndermeden ve durum kaydetmeden kontrol et.",
     )
     parser.add_argument(
         "--no-health-server",
@@ -75,7 +80,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "--verbose",
         "-v",
         action="store_true",
-        help="Ayrıntılı hata ayıklama loglarını göster.",
+        help="Ayrıntılı logları göster.",
     )
     return parser
 
@@ -88,6 +93,22 @@ def main(argv: list[str] | None = None) -> int:
     headless_override = False if args.headed else None
 
     try:
+        if args.bot_server:
+            config = BotConfig.from_env(
+                env_file=args.env_file,
+                headless_override=headless_override,
+                require_credentials=False,
+                require_notifier=False,
+            )
+            if not config.any_interactive_bot_enabled:
+                raise ConfigError(
+                    "Etkileşimli bot sunucusu için en az bir bot kanalı tanımlanmalıdır:\n"
+                    "  - Resmi Meta WhatsApp Botu: META_WA_TOKEN ve META_WA_PHONE_NUMBER_ID\n"
+                    "  - Telegram Botu: TELEGRAM_BOT_TOKEN"
+                )
+            run_bot_server(config)
+            return 0
+
         if args.test_notify:
             config = BotConfig.from_env(
                 env_file=args.env_file,
@@ -98,8 +119,8 @@ def main(argv: list[str] | None = None) -> int:
             notifier = MultiChannelNotifier(config)
             notifier.send(
                 "✅ *İZÜ NotBot Bildirim Testi Başarılı!*\n\n"
-                "WhatsApp / Telegram bağlantınız sorunsuz çalışıyor. "
-                "Yeni bir sınav sonucu açıklandığında bildirimler bu kanala gelecek."
+                "Bot bağlantınız aktif. Yeni sınav notu veya *Harf Notu* açıklandığında "
+                "bildirimler bu kanaldan gerçek zamanlı iletilecektir."
             )
             return 0
 

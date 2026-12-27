@@ -6,11 +6,21 @@
 [![Security: AES-256-GCM](https://img.shields.io/badge/security-AES--256--GCM-6f42c1)](#güvenlik-gizlilik-ve-etik-tasarım)
 [![License: MIT](https://img.shields.io/badge/license-MIT-yellow.svg)](LICENSE)
 
-**İZÜ NotBot**, sınav dönemlerinde sürekli sisteme girip sayfa kontrol etme zahmetini ortadan kaldırmak için geliştirilmiş, **%100 ücretsiz bulut tabanlı** ve **gizlilik öncelikli (AES-256-GCM şifreli)** bir not bildirim otomasyonudur.
+**İZÜ NotBot**, sınav dönemlerinde sürekli sisteme girip sayfa kontrol etme zahmetini ortadan kaldırmak için geliştirilmiş, **%100 ücretsiz bulut tabanlı**, **etkileşimli kayıt destekli** ve **gizlilik öncelikli (AES-256-GCM şifreli)** bir sınav ve **Harf Notu** bildirim botudur.
 
-`https://kampus.izu.edu.tr` üzerindeki **Sınav Sonuçları** ekranını otomatik olarak kontrol eder, tüm derslerin **İncele** pencerelerini tek tek açarak sınav kalemlerini (Vize, Final, Bütünleme, Quiz, Ödev, Harf Notu) okur ve **yalnızca yeni bir not açıklandığında veya mevcut bir not güncellendiğinde** size **WhatsApp** ve/veya **Telegram** üzerinden anında bildirim gönderir.
+Öğrenciler doğrudan **Resmi WhatsApp Botuna** veya **Telegram Botuna** mesaj atarak kendi Kampüs e-posta ve şifreleriyle saniyeler içinde kayıt olur; bot her **5 dakikada bir** `https://kampus.izu.edu.tr` üzerindeki **Sınav Sonuçları**, **Harf Notları** ve **İncele** detaylarını kontrol ederek yeni bir not veya harf notu açıklandığında **bizzat bot hesabından gerçek sesli bildirim** gönderir!
 
-> **Arkadaşlarınız da Kullanabilir!** Hiç kimse şifresini bir başkasıyla paylaşmaz. Her öğrenci bu depoyu kendi GitHub hesabına **Fork**'layıp kendi gizli `Secrets` alanına bilgilerini girerek tamamen bağımsız ve ücretsiz şekilde çalıştırabilir.
+---
+
+## 💬 Etkileşimli Bot Nasıl Çalışır?
+
+1. Kullanıcı WhatsApp veya Telegram üzerinden bota Kampüs e-postasını ve şifresini yazar:
+   ```text
+   ad.soyad@std.izu.edu.tr KampusSifrem123
+   ```
+2. Bot şifre mesajını (Telegram'da) sohbet ekranından anında siler, Kampüs'e giriş yaparak hesabı doğrular, mevcut dersleri şifreli kasaya (`AES-256-GCM`) kaydeder ve yanıt verir:
+   > **✅ Tamam, kaydınız oluşturuldu! Yeni bir sınav notunuz veya Harf Notunuz girildiğinde size anında bildirim olarak atacağım.**
+3. Kullanıcı istediği an bota **`notlarım`** yazarak anlık tablosunu çekebilir, **`durum`** yazarak son kontrol saatini görebilir veya **`iptal`** yazarak kaydını ve şifresini sistemden tamamen silebilir.
 
 ---
 

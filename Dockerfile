@@ -1,8 +1,7 @@
-# 7/24 Açık Sekme Modu ("Görüntüle" döngüsü) için resmi Playwright Python imajı
-# Hugging Face Spaces (Ücretsiz 16 GB RAM Docker), Render, Koyeb ve yerel Docker ile tam uyumludur.
+# 7/24 Etkileşimli WhatsApp + Telegram Kayıt & Bildirim Botu Docker İmajı
+# Hugging Face Spaces (Ücretsiz 16 GB RAM Docker), Render ve Koyeb ile tam uyumludur.
 FROM mcr.microsoft.com/playwright/python:v1.50.0-noble
 
-# Güvenlik ve Hugging Face Spaces uyumluluğu için root olmayan kullanıcı (UID 1000)
 WORKDIR /app
 
 COPY requirements.txt ./
@@ -17,10 +16,12 @@ USER pwuser
 
 ENV PYTHONUNBUFFERED=1 \
     HEADLESS=true \
+    MASK_LOGS=true \
     PORT=7860 \
     CHECK_INTERVAL_MINUTES=5 \
+    VAULT_FILE_PATH=/app/.state/vault.enc \
     STATE_FILE_PATH=/app/.state/grades_state.enc
 
 EXPOSE 7860
 
-CMD ["python", "main.py", "--daemon"]
+CMD ["python", "main.py", "--bot-server"]

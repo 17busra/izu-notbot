@@ -644,13 +644,13 @@ class KampusSession:
                         let headers = [];
                         if (table && table.tagName.toLowerCase() === 'table') {
                             headers = Array.from(table.querySelectorAll(':scope > thead th, :scope > thead td, :scope > tr:first-child th'))
-                                .map(th => (th.innerText || '').trim());
+                                .map(th => (th.innerText || th.textContent || '').trim());
                         } else if (table) {
                             headers = Array.from(table.querySelectorAll('[role="columnheader"]'))
-                                .map(th => (th.innerText || '').trim());
+                                .map(th => (th.innerText || th.textContent || '').trim());
                         }
                         const cells = Array.from(row.querySelectorAll(':scope > td, :scope > [role="gridcell"]'))
-                            .map(c => (c.innerText || '').trim());
+                            .map(c => (c.innerText || c.textContent || '').trim());
                         results.push({
                             inceleIndex: idx,
                             targetRowId,
@@ -678,17 +678,17 @@ class KampusSession:
                     let allRows = [];
                     if (mainTable.tagName.toLowerCase() === 'table') {
                         headers = Array.from(mainTable.querySelectorAll(':scope > thead th, :scope > thead td, :scope > tr:first-child th'))
-                            .map(th => (th.innerText || '').trim());
+                            .map(th => (th.innerText || th.textContent || '').trim());
                         allRows = Array.from(mainTable.querySelectorAll(':scope > tbody > tr'));
                     } else {
                         headers = Array.from(mainTable.querySelectorAll('[role="columnheader"]'))
-                            .map(th => (th.innerText || '').trim());
+                            .map(th => (th.innerText || th.textContent || '').trim());
                         allRows = Array.from(mainTable.querySelectorAll('[role="row"]'));
                     }
                     for (const r of allRows) {
                         if (seenRowElements.has(r) || isDetailRow(r) || !isVisible(r)) continue;
                         const cells = Array.from(r.querySelectorAll(':scope > td, :scope > [role="gridcell"]'))
-                            .map(c => (c.innerText || '').trim());
+                            .map(c => (c.innerText || c.textContent || '').trim());
                         if (cells.some(Boolean)) {
                             results.push({
                                 inceleIndex: null,

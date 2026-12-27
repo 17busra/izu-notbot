@@ -1,4 +1,4 @@
-"""WhatsApp (GREEN-API & CallMeBot) ve Telegram Bot API bildirim servisleri."""
+"""WhatsApp (Meta Cloud API Resmi Botu, GREEN-API, CallMeBot) ve Telegram Bot bildirim servisleri."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 
 import requests
 
-from notbot.config import BotConfig
+from notbot.config import BotConfig, phone_to_digits
 from notbot.models import ChangeKind, GradeChange, GradeSnapshot
 
 logger = logging.getLogger("notbot.notifier")
@@ -64,15 +64,16 @@ def split_message_chunks(message: str, max_length: int = 1100) -> list[str]:
 
 
 def whatsapp_to_telegram_html(whatsapp_text: str) -> str:
-    """WhatsApp biçimlendirmesini (*kalın*, _eğik_) güvenli Telegram HTML formatına çevirir."""
+    """WhatsApp biçimlendirmesini (*kalın*, _eğik_, `kod`) güvenli Telegram HTML formatına çevirir."""
     escaped = html.escape(whatsapp_text)
+    escaped = re.sub(r"`([^`\n]+)`", r"<code>\1</code>", escaped)
     escaped = re.sub(r"\*([^*\n]+)\*", r"<b>\1</b>", escaped)
     escaped = re.sub(r"(?<!\w)_([^_\n]+)_(?!\w)", r"<i>\1</i>", escaped)
     return escaped
 
 
 def resolve_green_api_base_urls(instance_id: str, configured_url: str = "") -> list[str]:
-    """GREEN-API örnek ID'sine (örn. 7103..., 7105...) göre küme URL'sini otomatik çözümler."""
+    """GREEN-API örnek ID'sine (örn. 7103..., 7107...) göre küme URL'sini otomatik çözümler."""
     if configured_url:
         return [configured_url.rstrip("/")]
 
@@ -84,26 +85,19 @@ def resolve_green_api_base_urls(instance_id: str, configured_url: str = "") -> l
     return urls
 
 
-def format_initial_summary(snapshot: GradeSnapshot) -> str:
-    """İlk çalıştırmada mevcut tüm ders ve sınav durumlarını özetleyen mesaj üretir."""
-    lines: list[str] = [
-        "🎓 *İZÜ NotBot Başarıyla Kuruldu!*",
-        "Mevcut sınav sonuçlarınız kaydedildi. Bundan sonra yeni bir not açıklandığında veya güncellendiğinde anında bildirim alacaksınız.",
-        "",
-    ]
-
+def format_courses_list(snapshot: GradeSnapshot) -> str:
+    """Derslerin mevcut sınav ve Harf Notu listesini okunaklı biçimde üretir."""
     if not snapshot.courses:
-        lines.append("ℹ️ Şu an Sınav Sonuçları ekranında listelenen ders bulunmuyor.")
-        lines.append(f"\n🕒 Kontrol: {_now_tr_str()}")
-        return "\n".join(lines)
+        return "ℹ️ Şu an Sınav Sonuçları ekranında listelenen ders bulunmuyor."
 
+    lines: list[str] = []
     for course in snapshot.courses:
         badges: list[str] = []
         if course.letter_grade:
-            badges.append(f"Harf: *{course.letter_grade}*")
+            badges.append(f"Harf Notu: *{course.letter_grade}*")
         if course.average:
-            badges.append(f"Ort: *{course.average}*")
-        badge_suffix = f" ({' | '.join(badges)})" if badges else ""
+            badges.append(f"Not: *{course.average}*")
+        badge_suffix = f" — {' | '.join(badges)}" if badges else ""
 
         lines.append(f"📘 *{course.display_title}*{badge_suffix}")
         announced_exams = [e for e in course.exams if e.is_announced]
@@ -115,28 +109,69 @@ def format_initial_summary(snapshot: GradeSnapshot) -> str:
                     else ""
                 )
                 lines.append(f"  • {exam.display_label}: *{exam.score}*{avg_note}")
-        elif course.exams:
-            lines.append("  • _Henüz açıklanan sınav notu yok_")
-        else:
-            lines.append("  • _Sınav detayı girilmemiş_")
+        elif not course.letter_grade and not course.average:
+            lines.append("  • _Henüz sınav veya harf notu girilmemiş_")
         lines.append("")
 
-    lines.append(f"🕒 Kontrol: {_now_tr_str()}")
     return "\n".join(lines).strip()
 
 
+def format_initial_summary(snapshot: GradeSnapshot) -> str:
+    """İlk çalıştırmada mevcut tüm ders ve harf notu durumlarını özetleyen mesaj üretir."""
+    lines: list[str] = [
+        "🎓 *İZÜ NotBot Başarıyla Kuruldu!*",
+        "Mevcut ders ve harf notlarınız kaydedildi. Yeni bir sınav notu veya *Harf Notu* açıklandığında anında bildirim alacaksınız.",
+        "",
+        format_courses_list(snapshot),
+        "",
+        f"🕒 Kontrol: {_now_tr_str()}",
+    ]
+    return "\n".join(lines).strip()
+
+
+def format_compact_template_param(changes_or_text: str) -> str:
+    """Meta WhatsApp Şablon (Template) parametresi için tek satırlık temiz özet üretir."""
+    cleaned = re.sub(r"[*_`]", "", changes_or_text)
+    single_line = " | ".join(
+        line.strip() for line in cleaned.splitlines() if line.strip()
+    )
+    return single_line[:900]
+
+
 def format_changes_message(changes: list[GradeChange]) -> str:
-    """Yeni açıklanan veya güncellenen notlar için WhatsApp/Telegram bildirim metni oluşturur."""
+    """Yeni açıklanan veya güncellenen sınav ve Harf Notları için bildirim metni oluşturur."""
+    has_letter = any(
+        c.kind in {ChangeKind.NEW_LETTER_GRADE, ChangeKind.UPDATED_LETTER_GRADE}
+        for c in changes
+    )
+    has_exam_or_avg = any(
+        c.kind
+        in {
+            ChangeKind.NEW_EXAM,
+            ChangeKind.UPDATED_EXAM,
+            ChangeKind.NEW_AVERAGE,
+            ChangeKind.UPDATED_AVERAGE,
+        }
+        for c in changes
+    )
     has_new = any(
         c.kind
         in {ChangeKind.NEW_EXAM, ChangeKind.NEW_LETTER_GRADE, ChangeKind.NEW_AVERAGE}
         for c in changes
     )
-    header = (
-        "🚨 *YENİ SINAV SONUCU AÇIKLANDI!*"
-        if has_new
-        else "🔄 *SINAV SONUCU GÜNCELLENDİ!*"
-    )
+
+    if has_letter and has_exam_or_avg:
+        header = "🚨 *YENİ NOT VE HARF NOTU AÇIKLANDI!*"
+    elif has_letter:
+        header = (
+            "🏅 *HARF NOTU AÇIKLANDI!*"
+            if any(c.kind == ChangeKind.NEW_LETTER_GRADE for c in changes)
+            else "🏅 *HARF NOTU GÜNCELLENDİ!*"
+        )
+    elif has_new:
+        header = "🚨 *YENİ SINAV SONUCU AÇIKLANDI!*"
+    else:
+        header = "🔄 *SINAV SONUCU GÜNCELLENDİ!*"
 
     grouped: OrderedDict[str, list[GradeChange]] = OrderedDict()
     for change in changes:
@@ -172,22 +207,26 @@ def format_changes_message(changes: list[GradeChange]) -> str:
                     f"  🏅 Harf Notu Değişti: {ch.old_value} ➡️ *{ch.new_value}*"
                 )
             elif ch.kind == ChangeKind.NEW_AVERAGE:
-                lines.append(f"  📈 Başarı Ortalaması: *{ch.new_value}*")
+                lines.append(f"  📈 Başarı Notu: *{ch.new_value}*")
             elif ch.kind == ChangeKind.UPDATED_AVERAGE:
                 lines.append(
-                    f"  📈 Başarı Ortalaması: {ch.old_value} ➡️ *{ch.new_value}*"
+                    f"  📈 Başarı Notu: {ch.old_value} ➡️ *{ch.new_value}*"
                 )
 
         printed_letter = any(
             c.kind in {ChangeKind.NEW_LETTER_GRADE, ChangeKind.UPDATED_LETTER_GRADE}
             for c in course_changes
         )
-        if not printed_letter and (latest_letter or latest_avg):
-            summary_bits = []
-            if latest_letter:
-                summary_bits.append(f"Harf: *{latest_letter}*")
-            if latest_avg:
-                summary_bits.append(f"Ort: *{latest_avg}*")
+        printed_avg = any(
+            c.kind in {ChangeKind.NEW_AVERAGE, ChangeKind.UPDATED_AVERAGE}
+            for c in course_changes
+        )
+        summary_bits: list[str] = []
+        if latest_letter and not printed_letter:
+            summary_bits.append(f"Harf Notu: *{latest_letter}*")
+        if latest_avg and not printed_avg:
+            summary_bits.append(f"Not: *{latest_avg}*")
+        if summary_bits:
             lines.append(f"  ℹ️ {' | '.join(summary_bits)}")
 
         lines.append("")
@@ -197,8 +236,9 @@ def format_changes_message(changes: list[GradeChange]) -> str:
 
 
 class MultiChannelNotifier:
-    """WhatsApp (GREEN-API / CallMeBot) ve Telegram üzerinden eşzamanlı bildirim gönderir."""
+    """Meta WhatsApp Cloud API Resmi Botu, Telegram Botu ve yedek kanallardan bildirim gönderir."""
 
+    META_GRAPH_BASE = "https://graph.facebook.com/v21.0"
     CALLMEBOT_URL = "https://api.callmebot.com/whatsapp.php"
     TELEGRAM_API_BASE = "https://api.telegram.org"
 
@@ -209,7 +249,7 @@ class MultiChannelNotifier:
         self._http = session or requests.Session()
 
     def send(self, whatsapp_formatted_message: str) -> None:
-        """Aktif olan tüm kanallara mesajı iletir."""
+        """Tekil çalışma modunda aktif olan tüm kanallara mesajı iletir."""
         if not self.config.any_notifier_enabled:
             logger.warning(
                 "🔕 Bildirim kanalı yapılandırılmamış; mesaj yalnızca yerel olarak işlendi."
@@ -218,6 +258,18 @@ class MultiChannelNotifier:
 
         errors: list[str] = []
         active_count = 0
+
+        if self.config.meta_wa_single_enabled:
+            active_count += 1
+            try:
+                self.send_meta_whatsapp_to(
+                    self.config.meta_wa_recipient_phone,
+                    whatsapp_formatted_message,
+                )
+                logger.info("📲 Resmi Meta WhatsApp Bot bildirimi başarıyla gönderildi.")
+            except Exception as exc:
+                logger.error("❌ Meta WhatsApp Bot gönderim hatası: %s", exc)
+                errors.append(f"MetaWhatsApp: {exc}")
 
         if self.config.green_api_enabled:
             active_count += 1
@@ -240,7 +292,9 @@ class MultiChannelNotifier:
         if self.config.telegram_enabled:
             active_count += 1
             try:
-                self.send_telegram(whatsapp_formatted_message)
+                self.send_telegram_to(
+                    self.config.telegram_chat_id, whatsapp_formatted_message
+                )
                 logger.info("✈️ Telegram bildirimi başarıyla gönderildi.")
             except Exception as exc:
                 logger.error("❌ Telegram gönderim hatası: %s", exc)
@@ -251,8 +305,178 @@ class MultiChannelNotifier:
                 "Hiçbir bildirim kanalına ulaşılamadı: " + " | ".join(errors)
             )
 
+    # -------------------------------------------------------------------------
+    # Hedefli Gönderim Metotları (Çoklu Kullanıcı Botu + Tekil Mod Ortak Kullanır)
+    # -------------------------------------------------------------------------
+
+    def send_meta_whatsapp_to(
+        self,
+        recipient_phone: str,
+        message: str,
+        *,
+        within_24h_window: bool = True,
+    ) -> None:
+        """Meta Resmi WhatsApp Cloud API üzerinden ayrı bot numarasından bildirim gönderir.
+
+        24 saatlik pencere açıksa zengin serbest metin gönderir; pencere kapalıysa (veya
+        Meta 131047 hatası döndürürse) otomatik olarak onaylı şablon (template) mesajına geçer.
+        """
+        to_digits = phone_to_digits(recipient_phone)
+        if not to_digits:
+            raise NotificationError("Geçersiz WhatsApp alıcı numarası.")
+
+        url = f"{self.META_GRAPH_BASE}/{self.config.meta_wa_phone_number_id}/messages"
+        headers = {
+            "Authorization": f"Bearer {self.config.meta_wa_token}",
+            "Content-Type": "application/json",
+        }
+
+        if not within_24h_window and self.config.meta_wa_template_name:
+            self._send_meta_template(url, headers, to_digits, message)
+            return
+
+        chunks = split_message_chunks(message, max_length=3500)
+        for idx, chunk in enumerate(chunks):
+            if idx > 0:
+                time.sleep(0.5)
+
+            resp = self._http.post(
+                url,
+                headers=headers,
+                json={
+                    "messaging_product": "whatsapp",
+                    "recipient_type": "individual",
+                    "to": to_digits,
+                    "type": "text",
+                    "text": {"preview_url": False, "body": chunk},
+                },
+                timeout=20,
+            )
+
+            if resp.status_code < 400:
+                continue
+
+            # 24 saatlik müşteri etkileşim penceresi kapandıysa otomatik şablon (template) ile ilet!
+            body_text = resp.text or ""
+            if "131047" in body_text or "re-engagement" in body_text.lower():
+                logger.info(
+                    "ℹ️ WhatsApp 24s penceresi kapalı; şablon (template) mesajı ile bildirim düşürülüyor..."
+                )
+                self._send_meta_template(url, headers, to_digits, message)
+                return
+
+            raise NotificationError(
+                f"Meta WhatsApp Cloud API hatası (HTTP {resp.status_code}): {body_text[:250]}"
+            )
+
+    def _send_meta_template(
+        self,
+        url: str,
+        headers: dict[str, str],
+        to_digits: str,
+        full_message: str,
+    ) -> None:
+        """24 saatlik pencere dışında bildirim düşürmek için WhatsApp şablon mesajı yollar."""
+        tpl_name = self.config.meta_wa_template_name or "hello_world"
+        tpl_lang = (
+            "en_US"
+            if tpl_name == "hello_world"
+            else (self.config.meta_wa_template_lang or "tr")
+        )
+
+        # 1) Özel bildirim şablonu tanımlıysa not özetini {{1}} parametresi olarak gönder
+        if tpl_name != "hello_world":
+            compact_summary = format_compact_template_param(full_message)
+            resp = self._http.post(
+                url,
+                headers=headers,
+                json={
+                    "messaging_product": "whatsapp",
+                    "to": to_digits,
+                    "type": "template",
+                    "template": {
+                        "name": tpl_name,
+                        "language": {"code": tpl_lang},
+                        "components": [
+                            {
+                                "type": "body",
+                                "parameters": [
+                                    {"type": "text", "text": compact_summary}
+                                ],
+                            }
+                        ],
+                    },
+                },
+                timeout=20,
+            )
+            if resp.status_code < 400:
+                return
+
+        # 2) Yedek: Parametresiz şablon (örn. hello_world veya sabit uyarılı şablon)
+        resp_fallback = self._http.post(
+            url,
+            headers=headers,
+            json={
+                "messaging_product": "whatsapp",
+                "to": to_digits,
+                "type": "template",
+                "template": {
+                    "name": tpl_name,
+                    "language": {"code": tpl_lang},
+                },
+            },
+            timeout=20,
+        )
+        if resp_fallback.status_code >= 400:
+            raise NotificationError(
+                f"Meta WhatsApp şablon gönderimi başarısız (HTTP {resp_fallback.status_code})."
+            )
+
+    def send_telegram_to(self, chat_id: str, whatsapp_formatted_message: str) -> None:
+        """Belirtilen Telegram chat_id adresine bildirim gönderir."""
+        url = (
+            f"{self.TELEGRAM_API_BASE}/bot{self.config.telegram_bot_token}/sendMessage"
+        )
+        chunks = split_message_chunks(whatsapp_formatted_message, max_length=3500)
+        for idx, chunk in enumerate(chunks):
+            if idx > 0:
+                time.sleep(0.4)
+
+            html_text = whatsapp_to_telegram_html(chunk)
+            resp = self._http.post(
+                url,
+                json={
+                    "chat_id": str(chat_id),
+                    "text": html_text,
+                    "parse_mode": "HTML",
+                    "disable_web_page_preview": True,
+                },
+                timeout=20,
+            )
+            if resp.status_code >= 400:
+                raise NotificationError(
+                    f"Telegram API yanıt hatası (HTTP {resp.status_code})."
+                )
+
+    def send_telegram(self, whatsapp_formatted_message: str) -> None:
+        self.send_telegram_to(self.config.telegram_chat_id, whatsapp_formatted_message)
+
+    def delete_telegram_message(self, chat_id: str, message_id: int) -> None:
+        """Kullanıcının şifre yazdığı mesajı güvenlik için sohbet ekranından otomatik siler."""
+        if not self.config.telegram_bot_token:
+            return
+        url = f"{self.TELEGRAM_API_BASE}/bot{self.config.telegram_bot_token}/deleteMessage"
+        try:
+            self._http.post(
+                url,
+                json={"chat_id": str(chat_id), "message_id": int(message_id)},
+                timeout=10,
+            )
+        except Exception:
+            pass
+
     def send_green_api_whatsapp(self, message: str) -> None:
-        """GREEN-API ücretsiz Developer planı üzerinden WhatsApp mesajı gönderir."""
+        """GREEN-API üzerinden WhatsApp mesajı gönderir."""
         base_urls = resolve_green_api_base_urls(
             self.config.green_api_instance_id,
             self.config.green_api_url,
@@ -283,8 +507,7 @@ class MultiChannelNotifier:
                         sent = True
                         break
                     last_exc = NotificationError(
-                        f"GREEN-API HTTP {resp.status_code}. Lütfen GREEN_API_INSTANCE_ID, "
-                        "GREEN_API_TOKEN ve QR kod bağlantınızı kontrol edin."
+                        f"GREEN-API HTTP {resp.status_code}."
                     )
                 except requests.RequestException as exc:
                     last_exc = exc
@@ -295,7 +518,7 @@ class MultiChannelNotifier:
                 )
 
     def send_callmebot_whatsapp(self, message: str) -> None:
-        """CallMeBot ücretsiz WhatsApp API üzerinden mesaj gönderir."""
+        """CallMeBot üzerinden WhatsApp mesajı gönderir."""
         chunks = split_message_chunks(message, max_length=1100)
         for idx, chunk in enumerate(chunks):
             if idx > 0:
@@ -314,31 +537,5 @@ class MultiChannelNotifier:
             body_lower = (resp.text or "").lower()
             if resp.status_code >= 400 or "apikey is invalid" in body_lower:
                 raise NotificationError(
-                    f"CallMeBot API yanıt hatası (HTTP {resp.status_code}). "
-                    "Lütfen WHATSAPP_PHONE (+905...) ve CALLMEBOT_APIKEY bilgilerinizi kontrol edin."
-                )
-
-    def send_telegram(self, whatsapp_formatted_message: str) -> None:
-        """Resmi Telegram Bot API üzerinden mesaj gönderir."""
-        url = f"{self.TELEGRAM_API_BASE}/bot{self.config.telegram_bot_token}/sendMessage"
-        chunks = split_message_chunks(whatsapp_formatted_message, max_length=3500)
-        for idx, chunk in enumerate(chunks):
-            if idx > 0:
-                time.sleep(0.5)
-
-            html_text = whatsapp_to_telegram_html(chunk)
-            resp = self._http.post(
-                url,
-                json={
-                    "chat_id": self.config.telegram_chat_id,
-                    "text": html_text,
-                    "parse_mode": "HTML",
-                    "disable_web_page_preview": True,
-                },
-                timeout=20,
-            )
-            if resp.status_code >= 400:
-                raise NotificationError(
-                    f"Telegram API yanıt hatası (HTTP {resp.status_code}). "
-                    "TELEGRAM_BOT_TOKEN ve TELEGRAM_CHAT_ID değerlerini kontrol edin."
+                    f"CallMeBot API yanıt hatası (HTTP {resp.status_code})."
                 )

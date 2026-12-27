@@ -93,16 +93,17 @@ def diff_snapshots(
                 )
             )
 
-        # 3) Başarı notu / ortalama değiştiyse (ve bu kontrol döngüsünde zaten sınav/harf
-        #    bildirimi üretilmediyse tek başına da kaçırmamak için bildir)
+        # 3) Başarı notu / ortalama ('Not' sütunu) değiştiyse bildir
         old_avg = prev_course.average if prev_course else ""
-        course_already_notified = any(
-            c.course_title == course.display_title for c in changes
+        has_exam_change_for_course = any(
+            c.course_title == course.display_title
+            and c.kind in {ChangeKind.NEW_EXAM, ChangeKind.UPDATED_EXAM}
+            for c in changes
         )
         if (
             course.average
             and course.average != old_avg
-            and not course_already_notified
+            and not has_exam_change_for_course
         ):
             changes.append(
                 GradeChange(
@@ -112,7 +113,7 @@ def diff_snapshots(
                         else ChangeKind.UPDATED_AVERAGE
                     ),
                     course_title=course.display_title,
-                    field_label="Başarı Ortalaması",
+                    field_label="Başarı Notu",
                     old_value=old_avg,
                     new_value=course.average,
                     course_letter_grade=course.letter_grade,
