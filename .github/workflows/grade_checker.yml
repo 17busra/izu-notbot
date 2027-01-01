@@ -6,6 +6,11 @@ on:
     - cron: "*/5 * * * *"
   # GitHub arayüzünden tek tıkla manuel test edebilmek veya cron-job.org ile tetiklemek için
   workflow_dispatch:
+    inputs:
+      force_reply_user:
+        description: "Yanıt gönderilecek kullanıcı ID"
+        required: false
+        default: ""
 
 # Aynı anda iki kontrolün üst üste binip çift mesaj atmasını önler
 concurrency:
@@ -77,6 +82,7 @@ jobs:
           META_WA_TEMPLATE_NAME: ${{ secrets.META_WA_TEMPLATE_NAME }}
           SEND_INITIAL_SUMMARY: "true"
           MASK_LOGS: "true"
+          FORCE_REPLY_USER: ${{ github.event.inputs.force_reply_user }}
         run: python main.py --check-vault
 
       - name: 💾 Güncel şifreli not durumunu kaydet (Yalnızca değişiklik olduğunda)
