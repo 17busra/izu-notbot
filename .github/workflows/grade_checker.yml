@@ -42,9 +42,10 @@ jobs:
         if: steps.pw-cache.outputs.cache-hit != 'true'
         run: playwright install --with-deps chromium
 
-      - name: 🧩 Playwright sistem bağımlılıklarını doğrula (Önbellekten geldiyse)
+      - name: 🧩 Playwright sistem bağımlılıklarını doğrula (Yalnızca gerekliyse)
         if: steps.pw-cache.outputs.cache-hit == 'true'
-        run: playwright install-deps chromium
+        run: |
+          python -c "from playwright.sync_api import sync_playwright; p=sync_playwright().start(); b=p.chromium.launch(headless=True); b.close(); p.stop()" || playwright install-deps chromium
 
       - name: 🔒 AES-256 şifreli önceki not durumunu geri yükle
         uses: actions/cache/restore@v4
