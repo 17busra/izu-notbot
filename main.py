@@ -122,9 +122,18 @@ def main(argv: list[str] | None = None) -> int:
                 require_credentials=False,
                 require_notifier=False,
             )
-            run_vault_check_cycle(config)
-            # Eğer aynı zamanda tekil kullanıcı bilgileri de tanımlıysa onu da çalıştır
-            if config.izu_email and config.izu_password and config.any_notifier_enabled:
+            from notbot.vault import EncryptedUserVault
+
+            vault_probe = EncryptedUserVault(
+                config.vault_file_path,
+                config.effective_vault_secret,
+                gist_id=config.gist_id,
+                gist_token=config.gist_token,
+            )
+            vault_probe.load()
+            if vault_probe.total_users_count() > 0:
+                run_vault_check_cycle(config)
+            elif config.izu_email and config.izu_password and config.any_notifier_enabled:
                 run_once(config, dry_run=args.dry_run)
             return 0
 
