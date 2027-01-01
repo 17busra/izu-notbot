@@ -45,6 +45,7 @@ ISTANBUL_TZ = ZoneInfo("Europe/Istanbul")
 
 def trigger_github_workflow_dispatch(
     *,
+    force_reply_user: str = "",
     github_repo: str = "17busra/izu-notbot",
     workflow_file: str = "grade_checker.yml",
     ref: str = "main",
@@ -64,6 +65,9 @@ def trigger_github_workflow_dispatch(
 
     sess = http_session or requests.Session()
     url = f"https://api.github.com/repos/{repo}/actions/workflows/{workflow_file}/dispatches"
+    body: dict[str, object] = {"ref": ref}
+    if force_reply_user:
+        body["inputs"] = {"force_reply_user": force_reply_user}
     try:
         resp = sess.post(
             url,
@@ -71,9 +75,20 @@ def trigger_github_workflow_dispatch(
                 "Authorization": f"Bearer {token}",
                 "Accept": "application/vnd.github+json",
             },
-            json={"ref": ref},
+            json=body,
             timeout=12,
         )
+        # Eğer iş akışı henüz inputs kabul etmiyorsa inputs olmadan yedek çağrı yap
+        if resp.status_code == 422 and force_reply_user:
+            resp = sess.post(
+                url,
+                headers={
+                    "Authorization": f"Bearer {token}",
+                    "Accept": "application/vnd.github+json",
+                },
+                json={"ref": ref},
+                timeout=12,
+            )
         return resp.status_code in {200, 201, 204}
     except Exception as exc:
         logger.warning("GitHub workflow_dispatch hatası: %s", exc)
@@ -89,7 +104,7 @@ def handle_serverless_chat_message(
     recipient_id: str,
     text: str,
     message_id: int | None = None,
-    dispatch_fn: Callable[[], bool] = trigger_github_workflow_dispatch,
+    dispatch_fn: Callable[..., bool] = trigger_github_workflow_dispatch,
 ) -> None:
     """Vercel sunucusuz fonksiyonunda WhatsApp veya Telegram mesajını milisaniyeler içinde işler."""
     # Her istekte bulut Gist'ten güncel şifreli kasayı çek
@@ -208,7 +223,10 @@ def handle_serverless_chat_message(
         existing.pending_action = "refresh"
         existing.paused_due_to_auth = False
         vault.upsert_user(existing)
-        dispatch_fn()
+        try:
+            dispatch_fn(force_reply_user=user_id)
+        except TypeError:
+            dispatch_fn()
         _reply(
             "🔎 Kampüs İZÜ'ye bağlanılıp güncel sınav ve *Harf Notlarınız* çekiliyor (yaklaşık 20-30 sn)..."
         )
@@ -227,9 +245,12 @@ def handle_serverless_chat_message(
         existing.pending_action = "refresh"
         existing.paused_due_to_auth = False
         vault.upsert_user(existing)
-        dispatch_fn()
+        try:
+            dispatch_fn(force_reply_user=user_id)
+        except TypeError:
+            dispatch_fn()
         _reply(
-            "🔄 Kampüs İZÜ'ye canlı bağlanılıp tablonuz yenileniyor (yaklaşık 20-25 sn içinde gelecek)..."
+            "🔄 Kampüs İZÜ'ye canlı bağlanılıp tablonuz yenileniyor (yaklaşık 25-30 sn içinde gelecek)..."
         )
         return
 
@@ -331,8 +352,12 @@ def run_vault_check_cycle(
         else:
             active_notifier.send_telegram_to(u.recipient_id, msg)
 
+    force_reply_user = os.getenv("FORCE_REPLY_USER", "").strip()
+
     for user in users:
         action = user.pending_action
+        if not action and force_reply_user and user.user_id == force_reply_user:
+            action = "refresh"
         try:
             current = fetcher(config, user.izu_email, user.izu_password)
             now_iso = datetime.now(timezone.utc).isoformat()

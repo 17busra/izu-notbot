@@ -100,15 +100,19 @@ def format_courses_list(snapshot: GradeSnapshot) -> str:
         badge_suffix = f" — {' | '.join(badges)}" if badges else ""
 
         lines.append(f"📘 *{course.display_title}*{badge_suffix}")
-        announced_exams = [e for e in course.exams if e.is_announced]
-        if announced_exams:
-            for exam in announced_exams:
-                avg_note = (
-                    f" _(Sınıf Ort: {exam.class_average})_"
-                    if exam.class_average
-                    else ""
-                )
-                lines.append(f"  • {exam.display_label}: *{exam.score}*{avg_note}")
+        if course.exams:
+            for exam in course.exams:
+                if exam.is_announced:
+                    avg_note = (
+                        f" _(Sınıf Ort: {exam.class_average})_"
+                        if exam.class_average
+                        else ""
+                    )
+                    lines.append(f"  • {exam.display_label}: *{exam.score}*{avg_note}")
+                else:
+                    lines.append(
+                        f"  • {exam.display_label}: _Sekme açık (Not girilmedi)_"
+                    )
         elif not course.letter_grade and not course.average:
             lines.append("  • _Henüz sınav veya harf notu girilmemiş_")
         lines.append("")
