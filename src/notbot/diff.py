@@ -39,12 +39,26 @@ def diff_snapshots(
         prev_exams = _exam_lookup_keys(prev_course.exams) if prev_course else {}
         curr_exams = _exam_lookup_keys(course.exams)
 
-        # 1) Sınav kalemlerindeki (İncele detayı) yeni notlar ve güncellemeler
+        # 1) Sınav kalemlerindeki (İncele detayı) yeni açılan sekmeler, yeni notlar ve güncellemeler
         for exam_key, curr_exam in curr_exams.items():
+            prev_exam = prev_exams.get(exam_key)
+
+            # Yeni bir sınav sekmesi/satırı açıldıysa (not henüz girilmemiş olsa bile) haber ver
             if not curr_exam.is_announced:
+                if prev_course is not None and prev_exam is None:
+                    changes.append(
+                        GradeChange(
+                            kind=ChangeKind.NEW_EXAM_SLOT,
+                            course_title=course.display_title,
+                            field_label=curr_exam.display_label,
+                            old_value="",
+                            new_value="Sekme açıldı (Not henüz girilmedi)",
+                            course_letter_grade=course.letter_grade,
+                            course_average=course.average,
+                        )
+                    )
                 continue
 
-            prev_exam = prev_exams.get(exam_key)
             old_score = prev_exam.score if prev_exam else ""
 
             if not old_score:

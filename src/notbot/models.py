@@ -192,6 +192,7 @@ class GradeSnapshot:
 class ChangeKind(str, Enum):
     """Tespit edilen not değişikliği türleri."""
 
+    NEW_EXAM_SLOT = "new_exam_slot"
     NEW_EXAM = "new_exam"
     UPDATED_EXAM = "updated_exam"
     NEW_LETTER_GRADE = "new_letter_grade"

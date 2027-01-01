@@ -108,6 +108,33 @@ class DiffEngineTests(unittest.TestCase):
         self.assertEqual(len(changes), 2)
         self.assertEqual({c.new_value for c in changes}, {"0", "Girmedi"})
 
+    def test_detects_new_unannounced_exam_slot_opened(self) -> None:
+        prev = GradeSnapshot(
+            courses=[
+                CourseGrade(
+                    course_code="YAM 331",
+                    course_name="Linux Sistem Yönetimi",
+                    exams=[ExamItem(name="Vize 1", score="76", weight="40.00 %")],
+                )
+            ]
+        )
+        curr = GradeSnapshot(
+            courses=[
+                CourseGrade(
+                    course_code="YAM 331",
+                    course_name="Linux Sistem Yönetimi",
+                    exams=[
+                        ExamItem(name="Vize 1", score="76", weight="40.00 %"),
+                        ExamItem(name="Final 1", score="", weight="60.00 %"),
+                    ],
+                )
+            ]
+        )
+        changes = diff_snapshots(prev, curr)
+        self.assertEqual(len(changes), 1)
+        self.assertEqual(changes[0].kind, ChangeKind.NEW_EXAM_SLOT)
+        self.assertIn("Final 1", changes[0].field_label)
+
     def test_merge_snapshots_protects_against_temporary_empty_response(self) -> None:
         prev = GradeSnapshot(
             courses=[

@@ -160,7 +160,11 @@ def format_changes_message(changes: list[GradeChange]) -> str:
         for c in changes
     )
 
-    if has_letter and has_exam_or_avg:
+    has_only_slots = all(c.kind == ChangeKind.NEW_EXAM_SLOT for c in changes)
+
+    if has_only_slots:
+        header = "🆕 *YENİ SINAV SEKMESİ AÇILDI!*"
+    elif has_letter and has_exam_or_avg:
         header = "🚨 *YENİ NOT VE HARF NOTU AÇIKLANDI!*"
     elif has_letter:
         header = (
@@ -190,7 +194,11 @@ def format_changes_message(changes: list[GradeChange]) -> str:
             if ch.course_average:
                 latest_avg = ch.course_average
 
-            if ch.kind == ChangeKind.NEW_EXAM:
+            if ch.kind == ChangeKind.NEW_EXAM_SLOT:
+                lines.append(
+                    f"  🆕 {ch.field_label}: _Sekme açıldı (Not henüz girilmedi)_"
+                )
+            elif ch.kind == ChangeKind.NEW_EXAM:
                 lines.append(f"  ✅ {ch.field_label}: *{ch.new_value}*")
                 if ch.class_average:
                     lines.append(f"  📊 Sınıf Ortalaması: {ch.class_average}")
