@@ -181,7 +181,7 @@ def handle_serverless_chat_message(
         )
         return
 
-    # 4A) Anında Kayıtlı Tabloyu Göster ("Notlarım" / "Tüm" -> 0.3 saniyede cevap!)
+    # 4) Canlı Anlık Kampüs Yenileme ve Tablo Getirme ("notlarım" / "tum" / "yenile" / "kontrol")
     if folded in {
         "/notlar",
         "/notlarim",
@@ -192,6 +192,10 @@ def handle_serverless_chat_message(
         "tum",
         "tumu",
         "/tum",
+        "kontrol",
+        "/kontrol",
+        "yenile",
+        "/yenile",
     }:
         existing = vault.get_user(user_id)
         if existing is None:
@@ -201,25 +205,6 @@ def handle_serverless_chat_message(
             )
             return
 
-        if existing.snapshot is not None and existing.snapshot.courses:
-            last_chk = "Az önce"
-            if existing.last_checked_at:
-                try:
-                    dt = datetime.fromisoformat(existing.last_checked_at).astimezone(
-                        ISTANBUL_TZ
-                    )
-                    last_chk = dt.strftime("%d.%m.%Y %H:%M")
-                except ValueError:
-                    last_chk = existing.last_checked_at
-            _reply(
-                f"📋 *Güncel Sınav ve Harf Notlarınız*\n\n"
-                f"{format_courses_list(existing.snapshot)}\n\n"
-                f"🕒 Son Kontrol: {last_chk}\n"
-                f"💡 _Şu saniye canlı tarama başlatmak isterseniz `yenile` yazabilirsiniz._"
-            )
-            return
-
-        # Henüz hiç snapshot çekilmediyse canlı kontrol tetikle
         existing.pending_action = "refresh"
         existing.paused_due_to_auth = False
         vault.upsert_user(existing)
@@ -228,29 +213,7 @@ def handle_serverless_chat_message(
         except TypeError:
             dispatch_fn()
         _reply(
-            "🔎 Kampüs İZÜ'ye bağlanılıp güncel sınav ve *Harf Notlarınız* çekiliyor (yaklaşık 20-30 sn)..."
-        )
-        return
-
-    # 4B) Canlı Anlık Yenileme İsteği ("yenile" / "kontrol")
-    if folded in {"kontrol", "/kontrol", "yenile", "/yenile"}:
-        existing = vault.get_user(user_id)
-        if existing is None:
-            _reply(
-                "ℹ️ Önce Kampüs hesabınızı kaydetmeniz gerekiyor.\n\n"
-                "Lütfen e-posta ve şifrenizi gönderin:\n`ad.soyad@std.izu.edu.tr Sifreniz`"
-            )
-            return
-
-        existing.pending_action = "refresh"
-        existing.paused_due_to_auth = False
-        vault.upsert_user(existing)
-        try:
-            dispatch_fn(force_reply_user=user_id)
-        except TypeError:
-            dispatch_fn()
-        _reply(
-            "🔄 Kampüs İZÜ'ye canlı bağlanılıp tablonuz yenileniyor (yaklaşık 25-30 sn içinde gelecek)..."
+            "🔄 Kampüs İZÜ'ye canlı bağlanılıp güncel sınav, açık sekme ve *Harf Notlarınız* yenileniyor (~25 sn)..."
         )
         return
 
